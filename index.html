@@ -325,7 +325,7 @@ function render(d) {
       <span class="bar"><i data-w="${(o.sol / max * 100).toFixed(1)}"></i></span><b>${sol(o.sol)} SOL</b></div>`).join("") : `<div class="fr"><span>No plain transfers out of the creator wallet.</span></div>`}</div>
     ${d.notes.length ? `<div class="notes">${d.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div>` : ""}
     ${d.receipts ? `<div class="rf" style="margin-top:12px"><span>Receipts: <a href="${esc(d.receipts.tracker)}" target="_blank" rel="noopener">the project's tracker ↗</a> · as of ${esc(d.receipts.asOf)}</span></div>` : ""}
-    <div class="rf"><span>${d.scanned} transactions read${d.complete ? "" : " (latest)"} · ${d.source === "helius" ? "Helius" : "public RPC"} · ${esc(when(d.auditedAt))}</span><a href="https://solscan.io/token/${esc(d.ca)}" target="_blank" rel="noopener">Token on Solscan ↗</a></div>
+    <div class="rf"><span>${d.complete ? `${d.scanned} transactions read` : `${d.scanned} of ${d.total ?? "?"} transactions read`} · ${d.source === "helius" ? "Helius" : "public RPC"} · ${esc(when(d.auditedAt))}</span><a href="https://solscan.io/token/${esc(d.ca)}" target="_blank" rel="noopener">Token on Solscan ↗</a></div>
   </div>`;
   setTimeout(() => R.querySelectorAll(".bar i").forEach(i => i.style.width = i.dataset.w + "%"), 60);
 }

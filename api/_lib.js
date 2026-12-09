@@ -220,7 +220,6 @@ export async function audit(ca, { maxTx = 450 } = {}) {
   sigs = sigs.filter(s => !s.err).slice(0, maxTx);
   const txs = await rpcMany("getTransaction", sigs.map(s => [s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }]), { budgetMs: Math.max(8000, 48000 - (Date.now() - t0)) });
   const read = txs.filter(Boolean).length;
-  console.log("audit", ca, "sigs", sigs.length, "read", read, "ms", Date.now() - t0);
   const ev = txs.map(t => analyze(t, creator, ca)).filter(Boolean);
 
   const claims = ev.filter(e => e.k === "claim");
@@ -256,6 +255,7 @@ export async function audit(ca, { maxTx = 450 } = {}) {
   if (outs.some(o => o.closed && o.sol > 1)) notes.push("Some receiving wallets were closed after the SOL arrived.");
   if (sellSol > 1) notes.push(`The creator wallet sold this token for ${sellSol.toFixed(2)} SOL.`);
   if (rec) notes.push(rec.note);
+  if (read < sigs.length) notes.push(`Read ${read} of ${sigs.length} transactions this time, so the figures are a floor. Run the check again for more.`);
   const firstOut = outs.length ? Math.min(...outs.map(o => o.first)) : null;
   return {
     ca, market: mk, mint: mintInfo, venue: who.venue, creator, bonded: who.bonded ?? null, createdAt: who.createdAt || null,
@@ -263,7 +263,7 @@ export async function audit(ca, { maxTx = 450 } = {}) {
     sold: { sol: sellSol, n: sells.length }, received: { sol: ins.reduce((s, e) => s + e.sol, 0), n: ins.length },
     out: { sol: outSol, to: outs, minutesAfterLaunch: who.createdAt && firstOut ? Math.round((firstOut - who.createdAt) / 60) : null },
     balance: bal, receipts: rec, reachedPct: rec && claimSol && solUsd && complete && read === sigs.length ? Math.min(100, Math.round((rec.usd / (claimSol * solUsd)) * 100)) : rec ? null : verified && claimSol ? Math.min(100, Math.round((verified / claimSol) * 100)) : 0,
-    status, notes, scanned: read, complete: complete && read === sigs.length, source: rpcSource(), auditedAt: Math.floor(Date.now() / 1000), ms: Date.now() - t0,
+    status, notes, scanned: read, total: sigs.length, complete: complete && read === sigs.length, source: rpcSource(), auditedAt: Math.floor(Date.now() / 1000), ms: Date.now() - t0,
   };
 }
 
