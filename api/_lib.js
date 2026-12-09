@@ -79,8 +79,10 @@ export const rpcSource = () => (heliusUrl() ? "helius" : "public");
 function rpcUrls(method) {
   const u = [], h = heliusUrl();
   if (h) u.push(h);
-  // public fallbacks: publicnode answers cloud servers; the official RPC often times out from them
-  u.push("https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com");
+  // public fallbacks. The official RPC keeps full history (needed for signatures); publicnode is fast but only keeps recent blocks,
+  // so transactions go to publicnode first and whatever it no longer has goes to the official RPC.
+  if (method === "getSignaturesForAddress") u.push("https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com");
+  else u.push("https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com");
   return u;
 }
 async function post(url, body, ms = 9000) {
@@ -88,10 +90,10 @@ async function post(url, body, ms = 9000) {
   if (!r.ok) throw new Error("rpc http " + r.status);
   return r.json();
 }
-export async function rpc(method, params) {
+export async function rpc(method, params, ms = 9000) {
   let last;
   for (const url of rpcUrls(method)) {
-    try { const j = await post(url, { jsonrpc: "2.0", id: 1, method, params }); if (j.error) throw new Error(j.error.message); return j.result; }
+    try { const j = await post(url, { jsonrpc: "2.0", id: 1, method, params }, ms); if (j.error) throw new Error(j.error.message); return j.result; }
     catch (e) { last = e; }
   }
   throw last;
@@ -144,7 +146,7 @@ async function pumpCreator(ca) {
 async function firstTxCreator(ca, budgetMs) {
   const t0 = Date.now(); let before, oldest = null, pages = 0;
   while (Date.now() - t0 < budgetMs && pages < 40) {
-    const sigs = await rpc("getSignaturesForAddress", [ca, { limit: 1000, ...(before ? { before } : {}) }]);
+    const sigs = await rpc("getSignaturesForAddress", [ca, { limit: 1000, ...(before ? { before } : {}) }], 15000);
     pages++;
     if (!sigs.length) break;
     oldest = sigs[sigs.length - 1]; before = oldest.signature;
@@ -213,7 +215,7 @@ export async function audit(ca, { maxTx = 450 } = {}) {
   const creator = who.creator;
 
   // the creator wallet's recent history (newest first)
-  let sigs = await rpc("getSignaturesForAddress", [creator, { limit: 1000 }]);
+  let sigs = await rpc("getSignaturesForAddress", [creator, { limit: 1000 }], 15000);
   const complete = sigs.length < 1000;
   sigs = sigs.filter(s => !s.err).slice(0, maxTx);
   const txs = await rpcMany("getTransaction", sigs.map(s => [s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }]), { budgetMs: Math.max(8000, 48000 - (Date.now() - t0)) });
@@ -260,7 +262,7 @@ export async function audit(ca, { maxTx = 450 } = {}) {
     fees: { sol: claimSol, n: claims.length, usd: solUsd ? claimSol * solUsd : null, via: [...new Set(claims.map(c => c.via))] },
     sold: { sol: sellSol, n: sells.length }, received: { sol: ins.reduce((s, e) => s + e.sol, 0), n: ins.length },
     out: { sol: outSol, to: outs, minutesAfterLaunch: who.createdAt && firstOut ? Math.round((firstOut - who.createdAt) / 60) : null },
-    balance: bal, receipts: rec, reachedPct: rec && claimSol && solUsd ? Math.min(100, Math.round((rec.usd / (claimSol * solUsd)) * 100)) : verified && claimSol ? Math.min(100, Math.round((verified / claimSol) * 100)) : 0,
+    balance: bal, receipts: rec, reachedPct: rec && claimSol && solUsd && complete && read === sigs.length ? Math.min(100, Math.round((rec.usd / (claimSol * solUsd)) * 100)) : rec ? null : verified && claimSol ? Math.min(100, Math.round((verified / claimSol) * 100)) : 0,
     status, notes, scanned: read, complete: complete && read === sigs.length, source: rpcSource(), auditedAt: Math.floor(Date.now() / 1000), ms: Date.now() - t0,
   };
 }

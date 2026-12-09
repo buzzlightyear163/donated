@@ -306,7 +306,7 @@ function render(d) {
   const m = d.market || {}, sym = m.symbol ? "$" + m.symbol : short(d.ca), name = m.name && m.name !== m.symbol ? m.name : "";
   if (d.partial) { R.innerHTML = `<div class="sheet rs"><div class="rh"><div class="av">${esc((m.symbol || "?").slice(0, 1))}</div><div><h3>${esc(sym)}</h3><div class="sub">${esc(short(d.ca))}</div></div><span class="chip s-unknown">${esc(d.status.label)}</span></div><div class="notes"><p>${esc(d.note)}</p></div></div>`; return; }
   const max = Math.max(...d.out.to.map(o => o.sol), 0.0001);
-  const reached = d.receipts ? `<div class="g"><small>Reached the cause</small><b>${usd(d.receipts.usd)}</b><span>${d.receipts.gifts} receipts · ≈${d.reachedPct}% of fees</span></div>`
+  const reached = d.receipts ? `<div class="g"><small>Reached the cause</small><b>${usd(d.receipts.usd)}</b><span>${d.receipts.gifts} receipts${d.reachedPct != null ? ` · ≈${d.reachedPct}% of fees` : ""}</span></div>`
     : `<div class="${d.reachedPct ? "g" : ""}"><small>Reached a cause</small><b>${d.reachedPct}%</b><span>${d.status.k === "verified" ? "verified on-chain" : "no transfer to a cause found"}</span></div>`;
   R.innerHTML = `<div class="sheet rs">
     <div class="rh"><div class="av">${esc((m.symbol || "?").slice(0, 1))}</div>
