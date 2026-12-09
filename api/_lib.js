@@ -76,9 +76,10 @@ function heliusUrl() {
   return !v ? null : /^https?:\/\//.test(v) ? v : `https://mainnet.helius-rpc.com/?api-key=${v}`;
 }
 export const rpcSource = () => (heliusUrl() ? "helius" : "public");
-function rpcUrls(method) {
+function rpcUrls(method, full = false) {
   const u = [], h = heliusUrl();
   if (h) u.push(h);
+  if (full) { u.push("https://api.mainnet-beta.solana.com"); return u; }   // only endpoints that keep full history
   // public fallbacks. The official RPC keeps full history (needed for signatures); publicnode is fast but only keeps recent blocks,
   // so transactions go to publicnode first and whatever it no longer has goes to the official RPC.
   if (method === "getSignaturesForAddress") u.push("https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com");
@@ -90,9 +91,9 @@ async function post(url, body, ms = 9000) {
   if (!r.ok) throw new Error("rpc http " + r.status);
   return r.json();
 }
-export async function rpc(method, params, ms = 9000) {
+export async function rpc(method, params, ms = 9000, full = false) {
   let last;
-  for (const url of rpcUrls(method)) {
+  for (const url of rpcUrls(method, full)) {
     try { const j = await post(url, { jsonrpc: "2.0", id: 1, method, params }, ms); if (j.error) throw new Error(j.error.message); return j.result; }
     catch (e) { last = e; }
   }
@@ -146,7 +147,7 @@ async function pumpCreator(ca) {
 async function firstTxCreator(ca, budgetMs) {
   const t0 = Date.now(); let before, oldest = null, pages = 0;
   while (Date.now() - t0 < budgetMs && pages < 40) {
-    const sigs = await rpc("getSignaturesForAddress", [ca, { limit: 1000, ...(before ? { before } : {}) }], 15000);
+    let sigs; try { sigs = await rpc("getSignaturesForAddress", [ca, { limit: 1000, ...(before ? { before } : {}) }], 15000, true); } catch { return { partial: true, pages }; }
     pages++;
     if (!sigs.length) break;
     oldest = sigs[sigs.length - 1]; before = oldest.signature;
@@ -215,7 +216,7 @@ export async function audit(ca, { maxTx = 450 } = {}) {
   const creator = who.creator;
 
   // the creator wallet's recent history (newest first)
-  let sigs = await rpc("getSignaturesForAddress", [creator, { limit: 1000 }], 15000);
+  let sigs; try { sigs = await rpc("getSignaturesForAddress", [creator, { limit: 1000 }], 15000, true); } catch { sigs = await rpc("getSignaturesForAddress", [creator, { limit: 1000 }]); }
   const complete = sigs.length < 1000;
   sigs = sigs.filter(s => !s.err).slice(0, maxTx);
   const txs = await rpcMany("getTransaction", sigs.map(s => [s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }]), { budgetMs: Math.max(8000, 48000 - (Date.now() - t0)) });
