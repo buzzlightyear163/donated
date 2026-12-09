@@ -106,7 +106,9 @@ export async function rpcMany(method, list, { chunk = 10, budgetMs = 30000 } = {
     if (!todo.length || !left()) break;
     for (let s = 0; s < todo.length && left(); s += chunk) {
       const part = todo.slice(s, s + chunk).map(i => ({ jsonrpc: "2.0", id: i, method, params: list[i] }));
-      let j = null; try { j = await post(url, part, 20000); } catch {}
+      let j = null; try { j = await post(url, part, 20000); } catch (e) { if (s === 0) console.error("rpcMany batch", method, url.replace(/api-key=.*/, "api-key=…"), e.message); }
+      if (s === 0 && j && !Array.isArray(j)) console.error("rpcMany batch not array", url.replace(/api-key=.*/, "api-key=…"), JSON.stringify(j).slice(0, 200));
+      if (s === 0 && Array.isArray(j) && j[0]?.error) console.error("rpcMany batch item error", url.replace(/api-key=.*/, "api-key=…"), JSON.stringify(j[0].error).slice(0, 200));
       if (Array.isArray(j)) for (const r of j) if (r && !r.error && r.result != null) done.set(r.id, r.result);
       await sleep(heliusUrl() ? 60 : 250);
     }
@@ -216,6 +218,7 @@ export async function audit(ca, { maxTx = 450 } = {}) {
   sigs = sigs.filter(s => !s.err).slice(0, maxTx);
   const txs = await rpcMany("getTransaction", sigs.map(s => [s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }]), { budgetMs: Math.max(8000, 48000 - (Date.now() - t0)) });
   const read = txs.filter(Boolean).length;
+  console.log("audit", ca, "sigs", sigs.length, "read", read, "ms", Date.now() - t0);
   const ev = txs.map(t => analyze(t, creator, ca)).filter(Boolean);
 
   const claims = ev.filter(e => e.k === "claim");
