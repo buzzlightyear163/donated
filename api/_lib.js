@@ -79,11 +79,11 @@ export const rpcSource = () => (heliusUrl() ? "helius" : "public");
 function rpcUrls(method) {
   const u = [], h = heliusUrl();
   if (h) u.push(h);
-  if (HISTORY.has(method)) u.push("https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com");
-  else u.push("https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com");
+  // public fallbacks: publicnode answers cloud servers; the official RPC often times out from them
+  u.push("https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com");
   return u;
 }
-async function post(url, body, ms = 15000) {
+async function post(url, body, ms = 9000) {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
   if (!r.ok) throw new Error("rpc http " + r.status);
   return r.json();
@@ -106,7 +106,7 @@ export async function rpcMany(method, list, { chunk = 10, budgetMs = 30000 } = {
     if (!todo.length || !left()) break;
     for (let s = 0; s < todo.length && left(); s += chunk) {
       const part = todo.slice(s, s + chunk).map(i => ({ jsonrpc: "2.0", id: i, method, params: list[i] }));
-      let j = null; try { j = await post(url, part, 20000); } catch (e) { if (s === 0) console.error("rpcMany batch", method, url.replace(/api-key=.*/, "api-key=…"), e.message); }
+      let j = null; try { j = await post(url, part, 9000); } catch (e) { if (s === 0) console.error("rpcMany batch", method, url.replace(/api-key=.*/, "api-key=…"), e.message); }
       if (s === 0 && j && !Array.isArray(j)) console.error("rpcMany batch not array", url.replace(/api-key=.*/, "api-key=…"), JSON.stringify(j).slice(0, 200));
       if (s === 0 && Array.isArray(j) && j[0]?.error) console.error("rpcMany batch item error", url.replace(/api-key=.*/, "api-key=…"), JSON.stringify(j[0].error).slice(0, 200));
       if (Array.isArray(j)) for (const r of j) if (r && !r.error && r.result != null) done.set(r.id, r.result);
