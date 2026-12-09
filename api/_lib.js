@@ -1,6 +1,43 @@
 // DONATED: server code. Finds a token's creator, reads the creator wallet's history from Solana,
 // splits it into fee claims, sells and plain transfers out, and returns where the SOL went.
-import { PublicKey } from "@solana/web3.js";
+import crypto from "node:crypto";
+
+// ---------- base58 + program addresses (no dependencies) ----------
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+export function b58decode(s) {
+  let n = 0n; for (const c of s) { const i = B58.indexOf(c); if (i < 0) return null; n = n * 58n + BigInt(i); }
+  const out = []; while (n > 0n) { out.unshift(Number(n % 256n)); n /= 256n; }
+  for (const c of s) { if (c === "1") out.unshift(0); else break; }
+  return Uint8Array.from(out);
+}
+export function b58encode(bytes) {
+  let n = 0n; for (const b of bytes) n = n * 256n + BigInt(b);
+  let s = ""; while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; }
+  for (const b of bytes) { if (b === 0) s = "1" + s; else break; }
+  return s;
+}
+const P = 2n ** 255n - 19n;
+const mpow = (b, e) => { let r = 1n; b %= P; while (e > 0n) { if (e & 1n) r = r * b % P; b = b * b % P; e >>= 1n; } return r; };
+const D = (-121665n * mpow(121666n, P - 2n)) % P + P;
+// true if 32 bytes decode to a point on ed25519 (a real key); program addresses must be off the curve
+function onCurve(bytes) {
+  let y = 0n; for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(i === 31 ? bytes[i] & 0x7f : bytes[i]);
+  y %= P;
+  const y2 = y * y % P, u = (y2 - 1n + P) % P, v = (D * y2 + 1n) % P;
+  const x2 = u * mpow(v, P - 2n) % P;
+  return x2 === 0n || mpow(x2, (P - 1n) / 2n) === 1n;
+}
+export function findPda(seeds, programB58) {
+  const prog = b58decode(programB58);
+  for (let bump = 255; bump >= 0; bump--) {
+    const h = crypto.createHash("sha256");
+    for (const s of seeds) h.update(s);
+    h.update(Uint8Array.of(bump)); h.update(prog); h.update(Buffer.from("ProgramDerivedAddress"));
+    const out = h.digest();
+    if (!onCurve(out)) return b58encode(out);
+  }
+  throw new Error("no program address");
+}
 
 export const PUMP = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 export const PUMP_AMM = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA";
@@ -29,8 +66,8 @@ export const RECEIPTS = {
 // Wallets that belong to a verified charity rail (fills "Verified on-chain"). Add addresses as they're confirmed.
 export const VERIFIED_CAUSE_WALLETS = {};
 
-export const isAddr = s => { try { return typeof s === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s) && new PublicKey(s).toBytes().length === 32; } catch { return false; } };
-const pda = (seeds, program) => PublicKey.findProgramAddressSync(seeds, new PublicKey(program))[0].toBase58();
+export const isAddr = s => typeof s === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s) && b58decode(s)?.length === 32;
+const pda = (seeds, program) => findPda(seeds, program);
 
 // ---------- RPC (Helius if a key is set, public RPC otherwise) ----------
 const HISTORY = new Set(["getSignaturesForAddress", "getTransaction"]);
@@ -92,12 +129,12 @@ export async function getMint(ca) {
 }
 // pump.fun: the bonding-curve account stores the creator (offset 49) and whether the curve is complete (offset 48)
 async function pumpCreator(ca) {
-  const bc = pda([Buffer.from("bonding-curve"), new PublicKey(ca).toBuffer()], PUMP);
+  const bc = pda([Buffer.from("bonding-curve"), b58decode(ca)], PUMP);
   const r = await rpc("getAccountInfo", [bc, { encoding: "base64" }]);
   if (!r?.value || r.value.owner !== PUMP) return null;
   const d = Buffer.from(r.value.data[0], "base64");
   if (d.length < 81) return null;
-  const creator = new PublicKey(d.subarray(49, 81)).toBase58();
+  const creator = b58encode(d.subarray(49, 81));
   if (creator === "11111111111111111111111111111111") return null;
   return { venue: "pump.fun", creator, bonded: d[48] === 1, curve: bc };
 }
